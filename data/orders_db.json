@@ -1,0 +1,306 @@
+[
+  {
+    "id": "po-1",
+    "posNumber": "POS-20260814-001",
+    "invoiceNumber": "INV-20260814-001",
+    "posType": "inhouse",
+    "customerName": "PT Aksara Brand Indonesia",
+    "customerPhone": "081298765432",
+    "customerId": "c1",
+    "teamName": "Aksara Esports Team",
+    "packageType": "Reguler (7-10 hari kerja)",
+    "customerDeadline": "2026-08-20 17:00",
+    "fixDesignDeadline": "2026-08-15 12:00",
+    "fabricName": "Cotton Combed 24s Premium",
+    "productionType": "Cetak Sablon DTF High-Res A3",
+    "date": "2026-08-14 09:30",
+    "subtotal": 5000000,
+    "discount": 0,
+    "grandTotal": 5000000,
+    "paidAmount": 2500000,
+    "remainingBalance": 2500000,
+    "paymentStatus": "DP (Partial)",
+    "paymentType": "Transfer",
+    "transferProofUrl": "/images/bukti_transfer_sample.png",
+    "transferRefNo": "BCA-908123441",
+    "aiValidationStatus": "validated",
+    "aiValidationNotes": "AI Validated: Match Ref No BCA-908123441 with Inbox BCA Alert",
+    "shiftId": "sh-101",
+    "cashierName": "Siti Kasir",
+    "items": [
+      {
+        "id": "i1",
+        "productId": "1",
+        "sku": "KAOS-COTTON-24S",
+        "name": "Kaos Oversize Cotton Combed 24s",
+        "qty": 50,
+        "unitPrice": 85000,
+        "subtotal": 4250000,
+        "costPrice": 42000
+      },
+      {
+        "id": "i2",
+        "productId": "6",
+        "sku": "SABLON-DTF-A3",
+        "name": "Cetak Sablon DTF High-Res A3",
+        "qty": 50,
+        "unitPrice": 15000,
+        "subtotal": 750000,
+        "costPrice": 18000
+      }
+    ],
+    "isPoGenerated": true,
+    "vendorPoId": "VPO-20260814-01",
+    "currentStage": "Desain",
+    "stageHistory": [
+      {
+        "stage": "Sales",
+        "assignedTo": "Siti Kasir",
+        "assignedRole": "Sales Inhouse",
+        "assignedAt": "2026-08-14 09:30",
+        "completedAt": "2026-08-14 09:35",
+        "status": "completed",
+        "notes": "Nota diterbitkan & DP 50% divalidasi."
+      },
+      {
+        "stage": "Desain",
+        "assignedTo": "Budi (Lead Designer)",
+        "assignedRole": "Designer",
+        "assignedAt": "2026-08-14 09:40",
+        "status": "in_progress",
+        "notes": "Sedang penyesuaian tata letak sablon DTF A3 dan pecah size pola."
+      },
+      {
+        "stage": "Produksi",
+        "status": "pending",
+        "notes": "Menunggu approval final fix mockup."
+      },
+      {
+        "stage": "QC",
+        "status": "pending",
+        "notes": "Pengecekan kualitas jahitan & sablon."
+      }
+    ]
+  },
+  {
+    "id": "po-2",
+    "posNumber": "POS-20260814-002",
+    "invoiceNumber": "INV-20260814-002",
+    "posType": "inhouse",
+    "customerName": "Komunitas Tiger Nusantara",
+    "customerPhone": "081388776655",
+    "customerId": "c2",
+    "teamName": "Tiger Riders Club",
+    "packageType": "Samber Nyawa (3 Hari Kilat)",
+    "customerDeadline": "2026-08-17 18:00",
+    "fixDesignDeadline": "2026-08-15 15:00",
+    "fabricName": "Fleece Cotton Tebal 330gsm",
+    "productionType": "Sablon DTF + Bordir Komputer",
+    "date": "2026-08-14 10:15",
+    "subtotal": 7200000,
+    "discount": 200000,
+    "grandTotal": 7000000,
+    "paidAmount": 7000000,
+    "remainingBalance": 0,
+    "paymentStatus": "Lunas",
+    "paymentType": "Cash",
+    "aiValidationStatus": "validated",
+    "shiftId": "sh-101",
+    "cashierName": "Budi Sales",
+    "items": [
+      {
+        "id": "i3",
+        "productId": "2",
+        "sku": "HOODIE-FLEECE",
+        "name": "Hoodie Jumper Heavyweight Fleece",
+        "qty": 30,
+        "unitPrice": 190000,
+        "subtotal": 5700000,
+        "costPrice": 95000
+      },
+      {
+        "id": "i4",
+        "productId": "6",
+        "sku": "SABLON-DTF-A3",
+        "name": "Sablon DTF Punggung Tiger Artwork",
+        "qty": 30,
+        "unitPrice": 50000,
+        "subtotal": 1500000,
+        "costPrice": 20000
+      }
+    ],
+    "isPoGenerated": true,
+    "currentStage": "Desain",
+    "stageHistory": [
+      {
+        "stage": "Sales",
+        "assignedTo": "Budi Sales",
+        "assignedRole": "Sales Inhouse",
+        "assignedAt": "2026-08-14 10:15",
+        "completedAt": "2026-08-14 10:20",
+        "status": "completed",
+        "notes": "Pembayaran Lunas via Kasir Cash Rp 7.000.000."
+      },
+      {
+        "stage": "Desain",
+        "status": "in_progress",
+        "notes": "MENUNGGU DESAINER: Harap pecah pola hoodie & layout gambar harimau depan dada + punggung.",
+        "assignedTo": "test",
+        "assignedRole": "Designer",
+        "assignedAt": "14/8/2026, 16.36.29"
+      },
+      {
+        "stage": "Produksi",
+        "status": "pending",
+        "notes": "Menunggu desainer submit file."
+      },
+      {
+        "stage": "QC",
+        "status": "pending",
+        "notes": "Pengecekan bordir & sablon."
+      }
+    ]
+  },
+  {
+    "id": "po-3",
+    "posNumber": "POS-20260814-003",
+    "invoiceNumber": "INV-20260814-003",
+    "posType": "inhouse",
+    "customerName": "CV Berkah Jaya Mandiri",
+    "customerPhone": "085711223344",
+    "customerId": "c3",
+    "teamName": "Staff Operasional Pabrik",
+    "packageType": "Reguler (7-10 hari kerja)",
+    "customerDeadline": "2026-08-24 16:00",
+    "fixDesignDeadline": "2026-08-16 12:00",
+    "fabricName": "Lacoste CVC Pique Premium",
+    "productionType": "Bordir Komputer Dada Kiri",
+    "date": "2026-08-14 10:45",
+    "subtotal": 9500000,
+    "discount": 0,
+    "grandTotal": 9500000,
+    "paidAmount": 5000000,
+    "remainingBalance": 4500000,
+    "paymentStatus": "DP (Partial)",
+    "paymentType": "Transfer",
+    "transferProofUrl": "/images/bukti_transfer_sample.png",
+    "transferRefNo": "MANDIRI-8839210",
+    "aiValidationStatus": "validated",
+    "shiftId": "sh-101",
+    "cashierName": "Siti Kasir",
+    "items": [
+      {
+        "id": "i5",
+        "productId": "3",
+        "sku": "POLO-LACOSTE",
+        "name": "Wangki Polo Shirt Lacoste CVC",
+        "qty": 100,
+        "unitPrice": 95000,
+        "subtotal": 9500000,
+        "costPrice": 48000
+      }
+    ],
+    "isPoGenerated": true,
+    "currentStage": "Desain",
+    "stageHistory": [
+      {
+        "stage": "Sales",
+        "assignedTo": "Siti Kasir",
+        "assignedRole": "Sales Inhouse",
+        "assignedAt": "2026-08-14 10:45",
+        "completedAt": "2026-08-14 10:50",
+        "status": "completed",
+        "notes": "DP Transfer Mandiri Rp 5.000.000 tervalidasi."
+      },
+      {
+        "stage": "Desain",
+        "status": "in_progress",
+        "notes": "MENUNGGU DESAINER: Logo CV Berkah Jaya Mandiri bordir dada kiri diameter 8cm.",
+        "assignedTo": "Andi (Vector & DTF)",
+        "assignedRole": "Designer",
+        "assignedAt": "14/8/2026, 16.36.55"
+      },
+      {
+        "stage": "Produksi",
+        "status": "pending",
+        "notes": "Menunggu file bordir desainer."
+      },
+      {
+        "stage": "QC",
+        "status": "pending",
+        "notes": "Inspeksi kerapian bordir."
+      }
+    ]
+  },
+  {
+    "id": "po-4",
+    "posNumber": "POS-20260814-004",
+    "invoiceNumber": "INV-20260814-004",
+    "posType": "inhouse",
+    "customerName": "Akademi Futsal Garuda Muda",
+    "customerPhone": "081900112233",
+    "customerId": "c4",
+    "teamName": "Garuda Muda U-19",
+    "packageType": "Samber Nyawa (3 Hari Kilat)",
+    "customerDeadline": "2026-08-18 14:00",
+    "fixDesignDeadline": "2026-08-15 16:00",
+    "fabricName": "Dryfit Milano Sublimasi Anti-UV",
+    "productionType": "Full Print Sublimasi + Polyflex Nameset",
+    "date": "2026-08-14 11:10",
+    "subtotal": 4800000,
+    "discount": 0,
+    "grandTotal": 4800000,
+    "paidAmount": 2400000,
+    "remainingBalance": 2400000,
+    "paymentStatus": "DP (Partial)",
+    "paymentType": "Transfer",
+    "transferProofUrl": "/images/bukti_transfer_sample.png",
+    "transferRefNo": "BCA-77665544",
+    "aiValidationStatus": "validated",
+    "shiftId": "sh-101",
+    "cashierName": "Budi Sales",
+    "items": [
+      {
+        "id": "i6",
+        "productId": "4",
+        "sku": "JERSEY-DRYFIT",
+        "name": "Jersey Full Print Sublim Dryfit Milano",
+        "qty": 24,
+        "unitPrice": 200000,
+        "subtotal": 4800000,
+        "costPrice": 85000
+      }
+    ],
+    "isPoGenerated": true,
+    "currentStage": "Desain",
+    "stageHistory": [
+      {
+        "stage": "Sales",
+        "assignedTo": "Budi Sales",
+        "assignedRole": "Sales Inhouse",
+        "assignedAt": "2026-08-14 11:10",
+        "completedAt": "2026-08-14 11:15",
+        "status": "completed",
+        "notes": "DP 50% Rp 2.400.000 diterima."
+      },
+      {
+        "stage": "Desain",
+        "assignedTo": "Doni Designer",
+        "assignedRole": "Lead Designer",
+        "assignedAt": "2026-08-14 11:20",
+        "status": "in_progress",
+        "notes": "Sedang setting mockup jersey merah-putih gradasi emas + nameset nomor punggung pemain."
+      },
+      {
+        "stage": "Produksi",
+        "status": "pending",
+        "notes": "Menunggu file sublimasi print."
+      },
+      {
+        "stage": "QC",
+        "status": "pending",
+        "notes": "Inspeksi jahitan & polyflex nameset."
+      }
+    ]
+  }
+]
