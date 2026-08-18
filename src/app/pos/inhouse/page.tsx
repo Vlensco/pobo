@@ -24,7 +24,7 @@ export interface CartLineItem {
 export default function PosInhousePage() {
   const {
     products, customers, fabrics, packages, productionTypes, auditLogs,
-    addPosOrder, activeShift, addCustomer, validateAiTransfer
+    addPosOrder, activeShift, addCustomer, validateAiTransfer, recordOrderPayment
   } = useData();
   const { user } = useAuth();
 
@@ -367,6 +367,15 @@ export default function PosInhousePage() {
   };
 
   // Calculations
+  const [checkoutMode, setCheckoutMode] = useState<'pending_invoice' | 'direct_payment'>('pending_invoice');
+  const [modalPayOption, setModalPayOption] = useState<'DP' | 'Lunas' | 'Custom'>('DP');
+  const [modalCustomAmount, setModalCustomAmount] = useState<number>(0);
+  const [modalPayMethod, setModalPayMethod] = useState<'Cash' | 'Transfer'>('Transfer');
+  const [modalTransferRef, setModalTransferRef] = useState<string>('');
+  const [modalProofUrl, setModalProofUrl] = useState<string>('/images/bukti_transfer_sample.png');
+  const [isRecordingPayment, setIsRecordingPayment] = useState<boolean>(false);
+
+  // Calculations
   const subtotal = cart.reduce((acc, item) => acc + item.product.price * item.qty, 0);
   const discount = 0;
   const grandTotal = Math.max(0, subtotal - discount);
@@ -374,8 +383,8 @@ export default function PosInhousePage() {
   const actualPaidAmount = paymentStatus === 'Lunas' ? grandTotal : (dpPaidAmount || Math.round(grandTotal * 0.5));
   const remainingBalance = Math.max(0, grandTotal - actualPaidAmount);
 
-  // Process Checkout
-  const handleCheckout = () => {
+  // Process Checkout (Invoice First: Pending Payment or Direct Payment)
+  const handleCheckout = (isPendingInvoiceFirst: boolean = true) => {
     if (!activeShift) {
       alert('Harap buka shift kasir terlebih dahulu di menu Shift / Tutup Kasir!');
       return;
@@ -399,6 +408,10 @@ export default function PosInhousePage() {
         costPrice: item.product.costPrice,
       }));
 
+      const finalPaidAmount = isPendingInvoiceFirst ? 0 : actualPaidAmount;
+      const finalRemaining = isPendingInvoiceFirst ? grandTotal : remainingBalance;
+      const finalPayStatus = isPendingInvoiceFirst ? 'Unpaid' : (finalRemaining <= 0 ? 'Lunas' : 'DP (Partial)');
+
       const newOrder = addPosOrder({
         posType: 'inhouse',
         customerName: custName || selectedCustomer?.name || 'Pelanggan POS',
@@ -416,22 +429,71 @@ export default function PosInhousePage() {
         subtotal,
         discount,
         grandTotal,
-        paidAmount: actualPaidAmount,
-        remainingBalance,
-        paymentStatus: remainingBalance > 0 ? 'DP (Partial)' : 'Lunas',
-        paymentType,
-        transferProofUrl: paymentType === 'Transfer' ? (transferProofUrl || '/images/bukti_transfer_sample.png') : undefined,
-        transferRefNo: paymentType === 'Transfer' ? (transferRefNo || `BCA-${Math.floor(100000000 + Math.random() * 900000000)}`) : undefined,
-        aiValidationStatus: paymentType === 'Transfer' ? 'pending_ai' : 'validated',
+        paidAmount: finalPaidAmount,
+        remainingBalance: finalRemaining,
+        paymentStatus: finalPayStatus,
+        paymentType: isPendingInvoiceFirst ? 'Transfer' : paymentType,
+        transferProofUrl: (!isPendingInvoiceFirst && paymentType === 'Transfer') ? (transferProofUrl || '/images/bukti_transfer_sample.png') : undefined,
+        transferRefNo: (!isPendingInvoiceFirst && paymentType === 'Transfer') ? (transferRefNo || `BCA-${Math.floor(100000000 + Math.random() * 900000000)}`) : undefined,
+        aiValidationStatus: isPendingInvoiceFirst ? 'pending_ai' : (paymentType === 'Transfer' ? 'validated' : 'validated'),
+        aiValidationNotes: isPendingInvoiceFirst ? 'Menunggu input bukti pembayaran dari customer.' : undefined,
         shiftId: activeShift.id,
         cashierName: user?.name || 'Siti Kasir',
         items: posItems,
+        isPickedUp: false,
       });
 
       setIsProcessingCheckout(false);
       setCheckoutSuccessOrder(newOrder);
+      setModalCustomAmount(Math.round(grandTotal * 0.5));
+      setModalTransferRef(`BCA-${Math.floor(100000000 + Math.random() * 900000000)}`);
       setCart([]);
     }, 600);
+  };
+
+  // Submit Payment From Invoice Preview Modal
+  const handleModalSubmitPayment = () => {
+    if (!checkoutSuccessOrder) return;
+    setIsRecordingPayment(true);
+
+    let amountToPay = 0;
+    if (modalPayOption === 'Lunas') {
+      amountToPay = checkoutSuccessOrder.remainingBalance;
+    } else if (modalPayOption === 'DP') {
+      amountToPay = Math.round(checkoutSuccessOrder.grandTotal * 0.5);
+    } else {
+      amountToPay = modalCustomAmount || Math.round(checkoutSuccessOrder.grandTotal * 0.5);
+    }
+
+    amountToPay = Math.min(amountToPay, checkoutSuccessOrder.remainingBalance);
+
+    setTimeout(() => {
+      recordOrderPayment(checkoutSuccessOrder.id, {
+        amount: amountToPay,
+        paymentType: modalPayMethod,
+        transferProofUrl: modalPayMethod === 'Transfer' ? modalProofUrl : undefined,
+        transferRefNo: modalPayMethod === 'Transfer' ? modalTransferRef : undefined,
+        notes: modalPayOption === 'Lunas' ? 'Pelunasan Penuh Invoice' : 'Pembayaran DP Invoice',
+      });
+
+      const newPaid = checkoutSuccessOrder.paidAmount + amountToPay;
+      const newRemaining = Math.max(0, checkoutSuccessOrder.grandTotal - newPaid);
+      const newStatus = newRemaining <= 0 ? 'Lunas' : 'DP (Partial)';
+
+      setCheckoutSuccessOrder((prev: any) => ({
+        ...prev,
+        paidAmount: newPaid,
+        remainingBalance: newRemaining,
+        paymentStatus: newStatus,
+        paymentType: modalPayMethod,
+        transferRefNo: modalTransferRef,
+        aiValidationStatus: modalPayMethod === 'Transfer' ? 'validated' : prev?.aiValidationStatus,
+        aiValidationNotes: modalPayMethod === 'Transfer' ? `AI Validated: Ref ${modalTransferRef} match dengan notifikasi bank.` : undefined,
+      }));
+
+      setIsRecordingPayment(false);
+      alert(`Pembayaran Rp ${amountToPay.toLocaleString('id-ID')} (${modalPayMethod} - ${newStatus}) berhasil dicatat & masuk ke accounting!`);
+    }, 500);
   };
 
   // Run AI Validation on the generated order
@@ -1164,31 +1226,38 @@ export default function PosInhousePage() {
                     <span>Rp {subtotal.toLocaleString('id-ID')}</span>
                   </div>
                   <div className="flex items-center justify-between text-base font-extrabold text-white pt-1">
-                    <span>Total Tagihan</span>
+                    <span>Total Tagihan Pesanan</span>
                     <span className="text-red-500">Rp {grandTotal.toLocaleString('id-ID')}</span>
                   </div>
-                  {remainingBalance > 0 && (
-                    <div className="flex items-center justify-between text-xs font-bold text-blue-400 pt-1">
-                      <span>Sisa DP (Piutang)</span>
-                      <span>Rp {remainingBalance.toLocaleString('id-ID')}</span>
-                    </div>
-                  )}
                 </div>
 
-                <button
-                  onClick={handleCheckout}
-                  disabled={cart.length === 0 || isProcessingCheckout || !activeShift}
-                  className="w-full btn-primary py-3 text-sm justify-center shadow-lg shadow-red-600/30"
-                >
-                  {isProcessingCheckout ? (
-                    <span>Memproses Transaksi...</span>
-                  ) : (
-                    <>
-                      <ShoppingCart className="w-4 h-4" />
-                      <span>Simpan & Bayar POS (Rp {actualPaidAmount.toLocaleString('id-ID')})</span>
-                    </>
-                  )}
-                </button>
+                <div className="grid grid-cols-1 gap-2 pt-1">
+                  {/* Primary Workflow: Terbitkan Invoice Tagihan Dulu */}
+                  <button
+                    onClick={() => handleCheckout(true)}
+                    disabled={cart.length === 0 || isProcessingCheckout || !activeShift}
+                    className="w-full btn-primary py-3 text-xs justify-center font-bold bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 shadow-lg shadow-red-600/30 flex items-center gap-2"
+                  >
+                    {isProcessingCheckout ? (
+                      <span>Memproses Penerbitan Invoice...</span>
+                    ) : (
+                      <>
+                        <FileText className="w-4 h-4" />
+                        <span>Terbitkan Invoice Tagihan &amp; Cetak Nota (Pending Payment) →</span>
+                      </>
+                    )}
+                  </button>
+
+                  {/* Secondary Option: Langsung Bayar Di Muka */}
+                  <button
+                    onClick={() => handleCheckout(false)}
+                    disabled={cart.length === 0 || isProcessingCheckout || !activeShift}
+                    className="w-full btn-secondary py-2 text-xs justify-center font-semibold text-gray-300 hover:text-white border-[#282836] flex items-center gap-1.5"
+                  >
+                    <CreditCard className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Langsung Bayar Di Muka (DP Rp {actualPaidAmount.toLocaleString('id-ID')})</span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -1452,71 +1521,206 @@ export default function PosInhousePage() {
           </div>
         )}
 
-        {/* ── Modal Checkout Success & AI Validation Trigger ── */}
+        {/* ── Modal Invoice / Faktur Preview & Input Bukti Pembayaran DP/Full ── */}
         {checkoutSuccessOrder && (
-          <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
-            <div className="bg-[#181820] border border-[#282836] w-full max-w-lg p-6 rounded-2xl space-y-5 shadow-2xl">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
-                  <CheckCircle2 className="w-6 h-6" />
-                </div>
-                <div>
-                  <h3 className="font-extrabold text-base text-white">Transaksi POS Berhasil Disimpan!</h3>
-                  <div className="flex items-center gap-2 mt-0.5 text-xs text-gray-400">
-                    <span>No Invoice / Nota:</span>
-                    <strong className="text-red-400 font-mono bg-red-950/40 px-2 py-0.5 rounded border border-red-500/30">
-                      {checkoutSuccessOrder.invoiceNumber || checkoutSuccessOrder.posNumber}
-                    </strong>
+          <div className="fixed inset-0 bg-black/85 backdrop-blur-md z-50 flex items-center justify-center p-4 overflow-y-auto">
+            <div className="bg-[#181820] border border-[#282836] w-full max-w-2xl p-6 rounded-2xl space-y-5 shadow-2xl my-6 max-h-[90vh] overflow-y-auto">
+              <div className="flex items-start justify-between border-b border-[#282836] pb-4">
+                <div className="flex items-center gap-3">
+                  <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
+                    checkoutSuccessOrder.paymentStatus === 'Lunas'
+                      ? 'bg-emerald-500/20 text-emerald-400'
+                      : checkoutSuccessOrder.paymentStatus === 'DP (Partial)'
+                      ? 'bg-blue-500/20 text-blue-400'
+                      : 'bg-amber-500/20 text-amber-400'
+                  }`}>
+                    <FileText className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h3 className="font-extrabold text-base text-white">Faktur / Invoice Sales Order</h3>
+                      <span className={`text-[10px] px-2 py-0.5 rounded font-bold border ${
+                        checkoutSuccessOrder.paymentStatus === 'Lunas'
+                          ? 'bg-emerald-950/50 text-emerald-300 border-emerald-500/40'
+                          : checkoutSuccessOrder.paymentStatus === 'DP (Partial)'
+                          ? 'bg-blue-950/50 text-blue-300 border-blue-500/40'
+                          : 'bg-amber-950/50 text-amber-300 border-amber-500/40 animate-pulse'
+                      }`}>
+                        {checkoutSuccessOrder.paymentStatus === 'Unpaid' ? 'MENUNGGU PEMBAYARAN (PENDING)' : checkoutSuccessOrder.paymentStatus.toUpperCase()}
+                      </span>
+                    </div>
+                    <p className="text-xs text-gray-400 mt-0.5">
+                      No. Invoice: <strong className="text-red-400 font-mono bg-red-950/40 px-2 py-0.5 rounded border border-red-500/30">{checkoutSuccessOrder.invoiceNumber || checkoutSuccessOrder.posNumber}</strong>
+                    </p>
                   </div>
                 </div>
+
+                <button
+                  onClick={() => window.open(`/orders/print?id=${checkoutSuccessOrder.id}`, '_blank')}
+                  className="btn-primary text-xs py-2 px-3 bg-emerald-600 hover:bg-emerald-700 flex items-center gap-1.5 shadow-md shadow-emerald-600/30"
+                >
+                  <FileText className="w-4 h-4" />
+                  <span>🖨️ Cetak Invoice (Print)</span>
+                </button>
               </div>
 
-              {/* Order Recap */}
-              <div className="p-4 rounded-xl bg-[#14141a] border border-[#282836] space-y-2 text-xs">
-                <div className="flex justify-between text-gray-300">
-                  <span>Pelanggan:</span>
-                  <span className="font-bold text-white">{checkoutSuccessOrder.customerName}</span>
+              {/* Order Recap Details */}
+              <div className="p-4 rounded-xl bg-[#14141a] border border-[#282836] space-y-2.5 text-xs">
+                <div className="grid grid-cols-2 gap-2 text-gray-300 border-b border-[#282836] pb-2">
+                  <div>Pelanggan: <strong className="text-white block">{checkoutSuccessOrder.customerName}</strong></div>
+                  <div>No. WhatsApp: <strong className="text-white block">{checkoutSuccessOrder.customerPhone || '-'}</strong></div>
+                  <div>Paket SLA: <strong className="text-white block">{checkoutSuccessOrder.packageType || 'Reguler'}</strong></div>
+                  <div>Target Deadline: <strong className="text-amber-300 block">{checkoutSuccessOrder.customerDeadline || '-'}</strong></div>
                 </div>
-                {checkoutSuccessOrder.teamName && (
+
+                {/* Items Mini List */}
+                <div className="space-y-1 pt-1">
+                  <span className="text-[11px] font-bold text-gray-400">Rincian Item Pesanan:</span>
+                  {checkoutSuccessOrder.items.map((it: any, idx: number) => (
+                    <div key={idx} className="flex justify-between text-[11px] text-gray-300 bg-[#181820] p-1.5 rounded">
+                      <span>{it.qty}x {it.name}</span>
+                      <span className="font-mono text-white font-bold">Rp {it.subtotal.toLocaleString('id-ID')}</span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="pt-2 border-t border-[#282836] space-y-1">
                   <div className="flex justify-between text-gray-300">
-                    <span>Nama Tim:</span>
-                    <span className="font-bold text-amber-300">{checkoutSuccessOrder.teamName}</span>
+                    <span>Total Nilai Pesanan:</span>
+                    <span className="font-extrabold text-white text-sm">Rp {checkoutSuccessOrder.grandTotal.toLocaleString('id-ID')}</span>
                   </div>
-                )}
-                {checkoutSuccessOrder.packageType && (
-                  <div className="flex justify-between text-gray-300">
-                    <span>Paket:</span>
-                    <span className="font-bold text-white">{checkoutSuccessOrder.packageType}</span>
+                  <div className="flex justify-between text-emerald-400 font-bold">
+                    <span>Telah Dibayar:</span>
+                    <span>Rp {checkoutSuccessOrder.paidAmount.toLocaleString('id-ID')}</span>
                   </div>
-                )}
-                <div className="flex justify-between text-gray-300">
-                  <span>Grand Total:</span>
-                  <span className="font-bold text-white">Rp {checkoutSuccessOrder.grandTotal.toLocaleString('id-ID')}</span>
-                </div>
-                <div className="flex justify-between text-gray-300">
-                  <span>Dibayar ({checkoutSuccessOrder.paymentType}):</span>
-                  <span className="font-bold text-emerald-400">Rp {checkoutSuccessOrder.paidAmount.toLocaleString('id-ID')}</span>
-                </div>
-                {checkoutSuccessOrder.remainingBalance > 0 && (
-                  <div className="flex justify-between text-blue-400 font-bold border-t border-[#282836] pt-1">
-                    <span>Sisa Piutang (DP):</span>
+                  <div className="flex justify-between text-amber-300 font-extrabold">
+                    <span>Sisa Tagihan (Piutang):</span>
                     <span>Rp {checkoutSuccessOrder.remainingBalance.toLocaleString('id-ID')}</span>
                   </div>
-                )}
+                </div>
               </div>
 
-              {/* Image Compression Preview Badge */}
-              {checkoutSuccessOrder.compressedImageUrl && (
-                <div className="p-3 rounded-xl bg-[#1a1a26] border border-[#282836] space-y-2 text-xs">
-                  <div className="font-bold text-white flex items-center justify-between">
-                    <span>Foto Detail Custom (Terkompresi &lt; 250KB)</span>
-                    <span className="text-emerald-400 text-[10px]">✓ {checkoutSuccessOrder.compressedImageSizeKb || 185} KB</span>
+              {/* ── FORM INPUT PEMBAYARAN (JIKA BELUM LUNAS) ── */}
+              {checkoutSuccessOrder.remainingBalance > 0 && (
+                <div className="p-4 rounded-xl bg-[#14141a] border border-amber-500/30 space-y-3 text-xs">
+                  <div className="flex items-center justify-between border-b border-[#282836] pb-2">
+                    <span className="font-bold text-white flex items-center gap-1.5">
+                      <CreditCard className="w-4 h-4 text-emerald-400" />
+                      <span>Input Pembayaran Pelanggan (DP / Full Payment)</span>
+                    </span>
+                    <span className="text-[10px] text-gray-400">Masukkan bukti transfer &amp; nominal bayar</span>
                   </div>
-                  <img
-                    src={checkoutSuccessOrder.compressedImageUrl}
-                    alt="Custom Upload"
-                    className="max-h-24 rounded-lg object-contain border border-[#282836]"
-                  />
+
+                  {/* Options: DP vs Full vs Custom */}
+                  <div className="space-y-1.5">
+                    <label className="text-gray-300 font-semibold block">Opsi Pembayaran:</label>
+                    <div className="grid grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setModalPayOption('DP')}
+                        className={`p-2 rounded-lg text-center font-bold transition-all border ${
+                          modalPayOption === 'DP'
+                            ? 'bg-blue-600 text-white border-blue-500'
+                            : 'bg-[#181820] text-gray-400 border-[#282836]'
+                        }`}
+                      >
+                        <div>Bayar DP 50%</div>
+                        <div className="text-[10px] opacity-80">Rp {Math.round(checkoutSuccessOrder.grandTotal * 0.5).toLocaleString('id-ID')}</div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setModalPayOption('Lunas')}
+                        className={`p-2 rounded-lg text-center font-bold transition-all border ${
+                          modalPayOption === 'Lunas'
+                            ? 'bg-emerald-600 text-white border-emerald-500'
+                            : 'bg-[#181820] text-gray-400 border-[#282836]'
+                        }`}
+                      >
+                        <div>Pelunasan Penuh</div>
+                        <div className="text-[10px] opacity-80">Rp {checkoutSuccessOrder.remainingBalance.toLocaleString('id-ID')}</div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setModalPayOption('Custom')}
+                        className={`p-2 rounded-lg text-center font-bold transition-all border ${
+                          modalPayOption === 'Custom'
+                            ? 'bg-red-600 text-white border-red-500'
+                            : 'bg-[#181820] text-gray-400 border-[#282836]'
+                        }`}
+                      >
+                        <div>Custom Nominal</div>
+                        <div className="text-[10px] opacity-80">Ketik Bebas</div>
+                      </button>
+                    </div>
+
+                    {modalPayOption === 'Custom' && (
+                      <div className="pt-2">
+                        <input
+                          type="number"
+                          value={modalCustomAmount}
+                          onChange={(e) => setModalCustomAmount(Number(e.target.value))}
+                          className="input-field text-xs font-bold text-emerald-400"
+                          placeholder="Masukkan nominal custom..."
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Payment Method */}
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setModalPayMethod('Transfer')}
+                      className={`p-2 rounded-lg text-center text-xs font-bold border flex items-center justify-center gap-1.5 ${
+                        modalPayMethod === 'Transfer'
+                          ? 'bg-blue-600 text-white border-blue-500'
+                          : 'bg-[#181820] text-gray-400 border-[#282836]'
+                      }`}
+                    >
+                      <CreditCard className="w-3.5 h-3.5" />
+                      <span>Transfer Bank / QRIS</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setModalPayMethod('Cash')}
+                      className={`p-2 rounded-lg text-center text-xs font-bold border flex items-center justify-center gap-1.5 ${
+                        modalPayMethod === 'Cash'
+                          ? 'bg-emerald-600 text-white border-emerald-500'
+                          : 'bg-[#181820] text-gray-400 border-[#282836]'
+                      }`}
+                    >
+                      <DollarSign className="w-3.5 h-3.5" />
+                      <span>Uang Tunai (Cash)</span>
+                    </button>
+                  </div>
+
+                  {/* Transfer Reference & Proof */}
+                  {modalPayMethod === 'Transfer' && (
+                    <div className="space-y-2 pt-1">
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-bold text-gray-300">Nomor Referensi Bank / Slip *</label>
+                        <input
+                          type="text"
+                          value={modalTransferRef}
+                          onChange={(e) => setModalTransferRef(e.target.value)}
+                          placeholder="mis: BCA-88910293..."
+                          className="input-field text-xs font-mono"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleModalSubmitPayment}
+                    disabled={isRecordingPayment}
+                    className="w-full btn-primary py-2.5 text-xs justify-center bg-emerald-600 hover:bg-emerald-700 font-bold shadow-md shadow-emerald-600/30"
+                  >
+                    {isRecordingPayment ? 'Menyimpan Pembayaran...' : '✓ Simpan & Konfirmasi Pembayaran Kasir'}
+                  </button>
                 </div>
               )}
 
@@ -1531,47 +1735,13 @@ export default function PosInhousePage() {
                 </div>
               )}
 
-              {/* AI Transfer Verification Box */}
-              {checkoutSuccessOrder.paymentType === 'Transfer' && (
-                <div className="p-4 rounded-xl bg-[#1a1a26] border border-[#282836] space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-xs text-white flex items-center gap-1.5">
-                      <ShieldCheck className="w-4 h-4 text-red-500" />
-                      <span>Validasi AI Bukti Transfer</span>
-                    </span>
-                    <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
-                      checkoutSuccessOrder.aiValidationStatus === 'validated' ? 'badge-green' : 'badge-amber'
-                    }`}>
-                      {checkoutSuccessOrder.aiValidationStatus === 'validated' ? 'AI Validated' : 'Pending AI'}
-                    </span>
-                  </div>
-
-                  {checkoutSuccessOrder.aiValidationStatus === 'validated' ? (
-                    <div className="p-2.5 rounded-lg bg-emerald-950/40 border border-emerald-500/30 text-emerald-300 text-xs">
-                      {checkoutSuccessOrder.aiValidationNotes}
-                    </div>
-                  ) : (
-                    <button
-                      onClick={handleTriggerAiValidation}
-                      disabled={aiValidating}
-                      className="w-full btn-secondary py-2 text-xs justify-center text-amber-300 border-amber-500/30 bg-amber-950/20"
-                    >
-                      {aiValidating ? (
-                        <span>Mengecek Inbox Email & Bukti Transfer...</span>
-                      ) : (
-                        <span>Jalankan AI Matching Transfer dengan Inbox Email →</span>
-                      )}
-                    </button>
-                  )}
-                </div>
-              )}
-
-              <div className="flex items-center justify-end gap-3 pt-2">
+              <div className="flex items-center justify-between pt-2 border-t border-[#282836]">
+                <span className="text-[11px] text-gray-400">Order ID: {checkoutSuccessOrder.id}</span>
                 <button
                   onClick={() => setCheckoutSuccessOrder(null)}
-                  className="btn-primary text-xs"
+                  className="btn-secondary text-xs px-5 py-2 font-bold"
                 >
-                  Selesai & Buat Transaksi Baru
+                  Selesai &amp; Buat Transaksi Baru
                 </button>
               </div>
             </div>

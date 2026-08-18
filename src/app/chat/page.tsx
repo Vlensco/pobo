@@ -14,9 +14,10 @@ import {
 } from 'lucide-react';
 import { playMessageChime } from '@/lib/soundEffects';
 import { compressImageFile } from '@/lib/imageCompressor';
+import TranscriptModal from '@/components/chat/TranscriptModal';
 
 export default function GroupChatPage() {
-  const { projectRooms, chatMessages, sendChatMessage, requestDesktopNotificationPermission, exportAndSendTranscript, orders } = useData();
+  const { projectRooms, chatMessages, sendChatMessage, requestDesktopNotificationPermission, orders } = useData();
   const { user } = useAuth();
 
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
@@ -24,6 +25,7 @@ export default function GroupChatPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterMode, setFilterMode] = useState<'active' | 'archived'>('active');
   const [hasNotificationPermission, setHasNotificationPermission] = useState(false);
+  const [showTranscriptModal, setShowTranscriptModal] = useState(false);
 
   // Attachment state (Image/Link)
   const [attachmentPreview, setAttachmentPreview] = useState<string | null>(null);
@@ -335,23 +337,7 @@ export default function GroupChatPage() {
             {activeRoom?.orderId && (
               <button
                 type="button"
-                onClick={async () => {
-                  const email = prompt(
-                    `Kirimkan transkrip lengkap percakapan ${activeRoom.invoiceNumber} ke alamat Gmail:`,
-                    'cs@pobo.co.id'
-                  );
-                  if (email) {
-                    const res = await exportAndSendTranscript(activeRoom.orderId, email);
-                    if (res.success) {
-                      alert(`Transkrip berhasil dikirim ke: ${email}`);
-                      if (res.transcriptUrl) {
-                        window.open(res.transcriptUrl, '_blank');
-                      }
-                    } else {
-                      alert(res.message);
-                    }
-                  }
-                }}
+                onClick={() => setShowTranscriptModal(true)}
                 className="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 text-xs font-bold flex items-center gap-1.5 transition-all"
               >
                 <FileText className="w-3.5 h-3.5 text-zinc-400" />
@@ -870,6 +856,15 @@ export default function GroupChatPage() {
               </div>
             </div>
           </div>
+        )}
+
+        {/* Modal Kirim Transkrip ke Gmail */}
+        {activeRoom?.orderId && (
+          <TranscriptModal
+            orderId={activeRoom.orderId}
+            isOpen={showTranscriptModal}
+            onClose={() => setShowTranscriptModal(false)}
+          />
         )}
       </div>
     </AppShell>

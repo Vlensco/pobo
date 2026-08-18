@@ -9,14 +9,14 @@ import {
   LayoutDashboard, ShoppingCart, ShoppingBag, Layers3, Package, ArrowRightLeft,
   Clock, Users, CreditCard, Truck, FileSpreadsheet, User, Bell, Wallet,
   Megaphone, LogOut, Sun, Moon, ShieldCheck, Check, ChevronDown, Lock, AlertTriangle,
-  PenTool, Scissors, MessageSquare
+  PenTool, Scissors, MessageSquare, X
 } from 'lucide-react';
 import ProjectChatWidget from '@/components/chat/ProjectChatWidget';
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { user, switchRole, logout, canAccess } = useAuth();
-  const { activeShift, requestDesktopNotificationPermission } = useData();
+  const { activeShift, inAppToast, dismissInAppToast, requestDesktopNotificationPermission } = useData();
   const [showRoleMenu, setShowRoleMenu] = useState(false);
 
   const allNavItems = [
@@ -236,6 +236,55 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           )}
         </main>
       </div>
+
+      {/* ── Global In-App Real-Time Toast Notification Banner ── */}
+      {inAppToast && (
+        <div className="fixed top-5 right-5 z-50 max-w-sm w-full bg-[#181820] border border-red-500/50 rounded-2xl p-4 shadow-2xl shadow-red-950/40 animate-in slide-in-from-top-4 duration-300">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-xl bg-red-600/20 text-red-400 border border-red-500/30 flex items-center justify-center shrink-0 mt-0.5">
+                <MessageSquare className="w-4 h-4" />
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-xs text-white">{inAppToast.senderName}</span>
+                  {inAppToast.senderRole && (
+                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 font-medium">
+                      {inAppToast.senderRole}
+                    </span>
+                  )}
+                  {inAppToast.invoiceNo && (
+                    <span className="text-[9px] font-mono text-red-400">
+                      {inAppToast.invoiceNo}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-zinc-300 line-clamp-2 leading-relaxed">
+                  {inAppToast.text}
+                </p>
+                <div className="pt-1 flex items-center gap-2">
+                  <Link
+                    href={inAppToast.roomId ? `/chat?roomId=${encodeURIComponent(inAppToast.roomId)}` : '/chat'}
+                    onClick={dismissInAppToast}
+                    className="text-[11px] font-bold text-red-400 hover:text-red-300 underline"
+                  >
+                    Buka Chat ➔
+                  </Link>
+                  <span className="text-[10px] text-zinc-500 font-mono">
+                    {inAppToast.timestamp}
+                  </span>
+                </div>
+              </div>
+            </div>
+            <button
+              onClick={dismissInAppToast}
+              className="text-zinc-500 hover:text-white p-1 transition-all"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

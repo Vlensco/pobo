@@ -58,13 +58,25 @@ const WORKFLOW_STAGES: {
 ];
 
 export default function OrdersPage() {
-  const { orders, customers, takeOrderQuest, advanceOrderStage } = useData();
+  const { orders, customers, takeOrderQuest, advanceOrderStage, recordOrderPayment, markOrderPickedUp } = useData();
 
   const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'All' | 'Lunas' | 'DP (Partial)'>('All');
+  const [statusFilter, setStatusFilter] = useState<'All' | 'Unpaid' | 'DP (Partial)' | 'Lunas'>('All');
   const [stageFilter, setStageFilter] = useState<string>('All');
+  const [pickupFilter, setPickupFilter] = useState<'All' | 'Belum Diambil' | 'Sudah Diambil'>('All');
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [orderDetailTab, setOrderDetailTab] = useState<'overview' | 'chat'>('overview');
+
+  // Quick Payment Modal
+  const [quickPayOrder, setQuickPayOrder] = useState<POSOrder | null>(null);
+  const [quickPayAmount, setQuickPayAmount] = useState<number>(0);
+  const [quickPayMethod, setQuickPayMethod] = useState<'Cash' | 'Transfer'>('Transfer');
+  const [quickPayRef, setQuickPayRef] = useState<string>('');
+
+  // Quick Pickup Modal
+  const [pickupOrderModal, setPickupOrderModal] = useState<POSOrder | null>(null);
+  const [pickupPerson, setPickupPerson] = useState<string>('');
+  const [pickupNotes, setPickupNotes] = useState<string>('');
 
   // Take Quest Modal State
   const [questModalData, setQuestModalData] = useState<{
@@ -96,7 +108,11 @@ export default function OrdersPage() {
     const currentOrderStage = o.currentStage || 'Sales';
     const matchesStage = stageFilter === 'All' || currentOrderStage === stageFilter;
 
-    return matchesSearch && matchesStatus && matchesStage;
+    let matchesPickup = true;
+    if (pickupFilter === 'Belum Diambil') matchesPickup = !o.isPickedUp;
+    else if (pickupFilter === 'Sudah Diambil') matchesPickup = !!o.isPickedUp;
+
+    return matchesSearch && matchesStatus && matchesStage && matchesPickup;
   });
 
   // Calculate Metrics
@@ -104,10 +120,38 @@ export default function OrdersPage() {
   const totalOmset = orders.reduce((sum, o) => sum + o.grandTotal, 0);
   const totalPiutang = orders.reduce((sum, o) => sum + o.remainingBalance, 0);
   const totalLunasCount = orders.filter((o) => o.paymentStatus === 'Lunas').length;
+  const totalBelumDiambil = orders.filter((o) => !o.isPickedUp).length;
+  const totalSudahDiambil = orders.filter((o) => !!o.isPickedUp).length;
 
   // Lookup full customer details from ID/Name
   const getCustomerDetail = (order: POSOrder) => {
     return customers.find((c) => c.id === order.customerId || c.name.toLowerCase() === order.customerName.toLowerCase());
+  };
+
+  const handleQuickPaySubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickPayOrder || quickPayAmount <= 0) return;
+
+    recordOrderPayment(quickPayOrder.id, {
+      amount: quickPayAmount,
+      paymentType: quickPayMethod,
+      transferRefNo: quickPayMethod === 'Transfer' ? quickPayRef : undefined,
+      notes: 'Pembayaran via Quick Pay Orders',
+    });
+
+    alert(`Pembayaran Rp ${quickPayAmount.toLocaleString('id-ID')} berhasil dicatat untuk ${quickPayOrder.invoiceNumber}!`);
+    setQuickPayOrder(null);
+  };
+
+  const handleQuickPickupSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pickupOrderModal || !pickupPerson.trim()) return;
+
+    markOrderPickedUp(pickupOrderModal.id, pickupPerson.trim(), pickupNotes);
+    alert(`Status pengambilan barang berhasil diperbarui untuk ${pickupOrderModal.invoiceNumber}!`);
+    setPickupOrderModal(null);
+    setPickupPerson('');
+    setPickupNotes('');
   };
 
   // Handle Take Quest Submit
@@ -718,56 +762,85 @@ export default function OrdersPage() {
         </div>
 
         {/* Summary Metrics Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="p-4 rounded-2xl bg-[#181820] border border-[#282836] space-y-1">
-            <div className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Total Pesanan Dibuka</div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <div className="p-3.5 rounded-2xl bg-[#181820] border border-[#282836] space-y-1">
+            <div className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Total Pesanan</div>
             <div className="text-2xl font-extrabold text-white">{totalOrdersCount} <span className="text-xs font-normal text-gray-400">Nota</span></div>
           </div>
 
-          <div className="p-4 rounded-2xl bg-[#181820] border border-[#282836] space-y-1">
+          <div className="p-3.5 rounded-2xl bg-[#181820] border border-[#282836] space-y-1">
             <div className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Total Omset Sales</div>
             <div className="text-2xl font-extrabold text-red-500">Rp {totalOmset.toLocaleString('id-ID')}</div>
           </div>
 
-          <div className="p-4 rounded-2xl bg-[#181820] border border-[#282836] space-y-1">
+          <div className="p-3.5 rounded-2xl bg-[#181820] border border-[#282836] space-y-1">
             <div className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Sisa Piutang DP</div>
             <div className="text-2xl font-extrabold text-amber-400">Rp {totalPiutang.toLocaleString('id-ID')}</div>
           </div>
 
-          <div className="p-4 rounded-2xl bg-[#181820] border border-[#282836] space-y-1">
-            <div className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Status Transaksi Lunas</div>
-            <div className="text-2xl font-extrabold text-emerald-400">{totalLunasCount} / {totalOrdersCount} <span className="text-xs font-normal text-gray-400">Pesanan</span></div>
+          <div className="p-3.5 rounded-2xl bg-[#181820] border border-amber-500/20 bg-amber-950/10 space-y-1">
+            <div className="text-[11px] font-bold text-amber-400 uppercase tracking-wider">Belum Diambil</div>
+            <div className="text-2xl font-extrabold text-amber-300">{totalBelumDiambil} <span className="text-xs font-normal text-gray-400">Pesanan</span></div>
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-[#181820] border border-emerald-500/20 bg-emerald-950/10 space-y-1">
+            <div className="text-[11px] font-bold text-emerald-400 uppercase tracking-wider">Sudah Diambil</div>
+            <div className="text-2xl font-extrabold text-emerald-300">{totalSudahDiambil} <span className="text-xs font-normal text-gray-400">Pesanan</span></div>
           </div>
         </div>
 
-        {/* Search & Status Filter Bar */}
-        <div className="bg-[#181820] border border-[#282836] p-4 rounded-2xl flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="input-search-wrapper flex-1">
-            <Search className="search-icon-fixed" />
-            <input
-              type="text"
-              placeholder="Cari berdasarkan nama pelanggan, no invoice (INV-...), HP, atau nama tim..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="input-field input-with-search text-xs w-full"
-            />
+        {/* Search & Multi-Filter Bar */}
+        <div className="bg-[#181820] border border-[#282836] p-4 rounded-2xl space-y-3">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="input-search-wrapper flex-1">
+              <Search className="search-icon-fixed" />
+              <input
+                type="text"
+                placeholder="Cari berdasarkan nama pelanggan, no invoice (INV-...), HP, atau nama tim..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="input-field input-with-search text-xs w-full"
+              />
+            </div>
           </div>
 
-          <div className="flex items-center gap-2 overflow-x-auto">
-            <span className="text-xs font-bold text-gray-400 shrink-0">Filter Status:</span>
-            {(['All', 'Lunas', 'DP (Partial)'] as const).map((st) => (
-              <button
-                key={st}
-                onClick={() => setStatusFilter(st)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
-                  statusFilter === st
-                    ? 'bg-red-600 text-white shadow-md shadow-red-600/30'
-                    : 'bg-[#14141a] text-gray-400 hover:text-white border border-[#282836]'
-                }`}
-              >
-                {st === 'All' ? 'Semua Pesanan' : st}
-              </button>
-            ))}
+          {/* Filter Pills */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-[#282836]/60">
+            {/* Filter Status Bayar */}
+            <div className="flex items-center gap-1.5 overflow-x-auto text-xs">
+              <span className="font-bold text-gray-400 shrink-0 text-[11px]">Status Bayar:</span>
+              {(['All', 'Unpaid', 'DP (Partial)', 'Lunas'] as const).map((st) => (
+                <button
+                  key={st}
+                  onClick={() => setStatusFilter(st)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+                    statusFilter === st
+                      ? 'bg-red-600 text-white shadow-md shadow-red-600/30'
+                      : 'bg-[#14141a] text-gray-400 hover:text-white border border-[#282836]'
+                  }`}
+                >
+                  {st === 'All' ? 'Semua' : st}
+                </button>
+              ))}
+            </div>
+
+            {/* Filter Status Pengambilan */}
+            <div className="flex items-center gap-1.5 overflow-x-auto text-xs">
+              <span className="font-bold text-gray-400 shrink-0 text-[11px]">Pengambilan Barang:</span>
+              {(['All', 'Belum Diambil', 'Sudah Diambil'] as const).map((pk) => (
+                <button
+                  key={pk}
+                  onClick={() => setPickupFilter(pk)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+                    pickupFilter === pk
+                      ? 'bg-red-600 text-white shadow-md shadow-red-600/30'
+                      : 'bg-[#14141a] text-gray-400 hover:text-white border border-[#282836]'
+                  }`}
+                >
+                  {pk === 'All' ? 'Semua' : pk}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -775,7 +848,7 @@ export default function OrdersPage() {
         <div className="bg-[#181820] border border-[#282836] rounded-2xl overflow-hidden shadow-xl">
           <div className="p-4 border-b border-[#282836] flex items-center justify-between">
             <span className="text-xs font-bold text-white uppercase tracking-wider">Daftar Transaksi Pesanan POS ({filteredOrders.length})</span>
-            <span className="text-xs text-gray-400">Klik tombol "Detail Timeline" untuk masuk ke alur pengerjaan</span>
+            <span className="text-xs text-gray-400">Total 10 Kasus Realistis Operasional</span>
           </div>
 
           <div className="overflow-x-auto">
@@ -784,18 +857,18 @@ export default function OrdersPage() {
                 <tr className="bg-[#14141a] border-b border-[#282836] text-[11px] font-bold text-gray-400 uppercase tracking-wider">
                   <th className="py-3.5 px-4">No Invoice / Nota</th>
                   <th className="py-3.5 px-4">Pelanggan &amp; Tim</th>
-                  <th className="py-3.5 px-4">Tahap Alur (Timeline)</th>
-                  <th className="py-3.5 px-4">Paket &amp; Deadlines</th>
+                  <th className="py-3.5 px-4">Tahap Workflow</th>
+                  <th className="py-3.5 px-4">Status Pengambilan</th>
                   <th className="py-3.5 px-4">Total &amp; Dibayar</th>
                   <th className="py-3.5 px-4">Status Bayar</th>
-                  <th className="py-3.5 px-4 text-right">Aksi Detail</th>
+                  <th className="py-3.5 px-4 text-right">Aksi Cepat</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#282836] text-xs">
                 {filteredOrders.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="py-12 text-center text-gray-500">
-                      Tidak ada pesanan ditemukan.
+                      Tidak ada pesanan yang sesuai dengan filter pencarian.
                     </td>
                   </tr>
                 ) : (
@@ -829,22 +902,45 @@ export default function OrdersPage() {
                           </div>
                         </td>
 
+                        {/* Pickup Status Badge */}
                         <td className="py-3.5 px-4">
-                          <div className="text-gray-300 font-bold text-[11px]">{ord.packageType || 'Reguler'}</div>
-                          {ord.customerDeadline && (
-                            <div className="text-[10px] text-emerald-400 font-mono">Deadline: {ord.customerDeadline}</div>
+                          {ord.isPickedUp ? (
+                            <div>
+                              <span className="text-[10px] px-2 py-0.5 rounded font-bold bg-emerald-950/40 text-emerald-300 border border-emerald-500/30 flex items-center gap-1 w-fit">
+                                <Check className="w-3 h-3" />
+                                <span>SUDAH DIAMBIL</span>
+                              </span>
+                              <div className="text-[10px] text-gray-400 mt-0.5">
+                                {ord.pickedUpBy || 'Customer'}
+                              </div>
+                            </div>
+                          ) : (
+                            <div>
+                              <span className="text-[10px] px-2 py-0.5 rounded font-bold bg-amber-950/40 text-amber-300 border border-amber-500/30 flex items-center gap-1 w-fit">
+                                <Clock className="w-3 h-3" />
+                                <span>BELUM DIAMBIL</span>
+                              </span>
+                              <div className="text-[10px] text-gray-500 mt-0.5">
+                                {currentStage === 'Selesai' ? 'Siap di counter / menunggu kurir' : 'Dalam proses'}
+                              </div>
+                            </div>
                           )}
                         </td>
 
                         <td className="py-3.5 px-4">
                           <div className="font-extrabold text-white">Rp {ord.grandTotal.toLocaleString('id-ID')}</div>
                           <div className="text-[10px] text-emerald-400">Dibayar: Rp {ord.paidAmount.toLocaleString('id-ID')}</div>
+                          {ord.remainingBalance > 0 && (
+                            <div className="text-[10px] text-amber-400">Sisa: Rp {ord.remainingBalance.toLocaleString('id-ID')}</div>
+                          )}
                         </td>
 
                         <td className="py-3.5 px-4">
                           <span className={`text-[10px] px-2.5 py-1 rounded-full font-bold uppercase ${
                             isLunas
                               ? 'bg-emerald-950/40 text-emerald-300 border border-emerald-500/30'
+                              : ord.paymentStatus === 'Unpaid'
+                              ? 'bg-red-950/40 text-red-300 border border-red-500/30'
                               : 'bg-amber-950/40 text-amber-300 border border-amber-500/30'
                           }`}>
                             {ord.paymentStatus}
@@ -853,20 +949,53 @@ export default function OrdersPage() {
 
                         <td className="py-3.5 px-4 text-right">
                           <div className="flex items-center justify-end gap-1.5">
+                            {/* Input Payment button if not full */}
+                            {ord.remainingBalance > 0 && (
+                              <button
+                                onClick={() => {
+                                  setQuickPayOrder(ord);
+                                  setQuickPayAmount(ord.remainingBalance);
+                                  setQuickPayRef(`BCA-${Math.floor(100000000 + Math.random() * 900000000)}`);
+                                }}
+                                className="btn-primary text-xs py-1 px-2.5 bg-blue-600 hover:bg-blue-700 font-bold flex items-center gap-1 shadow-sm text-white"
+                                title="Input Pembayaran / Bukti Transfer"
+                              >
+                                <CreditCard className="w-3.5 h-3.5" />
+                                <span>Bayar</span>
+                              </button>
+                            )}
+
+                            {/* Mark Picked Up button if ready & not picked up */}
+                            {!ord.isPickedUp && currentStage === 'Selesai' && (
+                              <button
+                                onClick={() => {
+                                  setPickupOrderModal(ord);
+                                  setPickupPerson(ord.customerName);
+                                }}
+                                className="btn-primary text-xs py-1 px-2.5 bg-emerald-600 hover:bg-emerald-700 font-bold flex items-center gap-1 shadow-sm text-white"
+                                title="Konfirmasi Pengambilan Barang"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                                <span>Serahkan</span>
+                              </button>
+                            )}
+
                             <button
                               onClick={() => handleOpenPdfNewTab(ord)}
-                              className="btn-primary text-xs py-1 px-2.5 bg-red-600 hover:bg-red-700 font-bold flex items-center gap-1 shadow-sm text-white"
+                              className="btn-primary text-xs py-1 px-2 bg-red-600 hover:bg-red-700 font-bold flex items-center gap-1 shadow-sm text-white"
                               title="Buka PDF Invoice di Tab Baru"
                             >
                               <FileText className="w-3.5 h-3.5" />
                               <span>PDF</span>
                             </button>
+
                             <button
                               onClick={() => setSelectedOrderId(ord.id)}
-                              className="btn-secondary text-xs py-1.5 px-3 bg-[#242432] hover:bg-red-600 hover:text-white transition-all border-[#38384a] font-bold flex items-center gap-1"
+                              className="btn-secondary text-xs py-1.5 px-2.5 bg-[#242432] hover:bg-red-600 hover:text-white transition-all border-[#38384a] font-bold flex items-center gap-1"
+                              title="Lihat Detail Workflow"
                             >
                               <Eye className="w-3.5 h-3.5" />
-                              <span>Lihat Detail Timeline</span>
+                              <span>Timeline</span>
                             </button>
                           </div>
                         </td>
@@ -878,6 +1007,153 @@ export default function OrdersPage() {
             </table>
           </div>
         </div>
+
+        {/* ── QUICK PAYMENT MODAL ────────────────────────────────────────── */}
+        {quickPayOrder && (
+          <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
+            <div className="bg-[#181820] border border-[#282836] w-full max-w-md p-6 rounded-2xl space-y-4 shadow-2xl">
+              <div className="flex items-center justify-between border-b border-[#282836] pb-3">
+                <div className="flex items-center gap-2">
+                  <CreditCard className="w-5 h-5 text-emerald-400" />
+                  <div>
+                    <h3 className="font-extrabold text-base text-white">Input Pembayaran Nota</h3>
+                    <p className="text-xs text-gray-400">{quickPayOrder.invoiceNumber} - {quickPayOrder.customerName}</p>
+                  </div>
+                </div>
+                <button onClick={() => setQuickPayOrder(null)} className="text-gray-400 hover:text-white">✕</button>
+              </div>
+
+              <div className="p-3 rounded-xl bg-[#14141a] border border-[#282836] text-xs space-y-1">
+                <div className="flex justify-between text-gray-300">
+                  <span>Total Tagihan:</span>
+                  <span className="font-bold text-white">Rp {quickPayOrder.grandTotal.toLocaleString('id-ID')}</span>
+                </div>
+                <div className="flex justify-between text-emerald-400 font-semibold">
+                  <span>Sudah Dibayar:</span>
+                  <span>Rp {quickPayOrder.paidAmount.toLocaleString('id-ID')}</span>
+                </div>
+                <div className="flex justify-between text-amber-300 font-extrabold border-t border-[#282836] pt-1">
+                  <span>Sisa Tagihan:</span>
+                  <span>Rp {quickPayOrder.remainingBalance.toLocaleString('id-ID')}</span>
+                </div>
+              </div>
+
+              <form onSubmit={handleQuickPaySubmit} className="space-y-3.5 text-xs">
+                <div className="space-y-1">
+                  <label className="font-bold text-gray-300">Nominal Pembayaran (Rp) *</label>
+                  <input
+                    type="number"
+                    required
+                    max={quickPayOrder.remainingBalance}
+                    value={quickPayAmount}
+                    onChange={(e) => setQuickPayAmount(Number(e.target.value))}
+                    className="input-field text-sm font-bold text-emerald-400"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="font-bold text-gray-300">Metode Pembayaran</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setQuickPayMethod('Transfer')}
+                      className={`p-2 rounded-lg text-xs font-bold border ${
+                        quickPayMethod === 'Transfer' ? 'bg-blue-600 text-white border-blue-500' : 'bg-[#14141a] text-gray-400 border-[#282836]'
+                      }`}
+                    >
+                      Transfer Bank / QRIS
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setQuickPayMethod('Cash')}
+                      className={`p-2 rounded-lg text-xs font-bold border ${
+                        quickPayMethod === 'Cash' ? 'bg-emerald-600 text-white border-emerald-500' : 'bg-[#14141a] text-gray-400 border-[#282836]'
+                      }`}
+                    >
+                      Uang Tunai (Cash)
+                    </button>
+                  </div>
+                </div>
+
+                {quickPayMethod === 'Transfer' && (
+                  <div className="space-y-1">
+                    <label className="font-bold text-gray-300">Nomor Referensi Transfer / Bank *</label>
+                    <input
+                      type="text"
+                      required
+                      value={quickPayRef}
+                      onChange={(e) => setQuickPayRef(e.target.value)}
+                      placeholder="mis: BCA-90812938..."
+                      className="input-field text-xs font-mono"
+                    />
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-[#282836]">
+                  <button type="button" onClick={() => setQuickPayOrder(null)} className="btn-secondary text-xs">
+                    Batal
+                  </button>
+                  <button type="submit" className="btn-primary text-xs bg-emerald-600 hover:bg-emerald-700 font-bold">
+                    Simpan Pembayaran Kasir
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* ── QUICK PICKUP MODAL ────────────────────────────────────────── */}
+        {pickupOrderModal && (
+          <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
+            <div className="bg-[#181820] border border-[#282836] w-full max-w-md p-6 rounded-2xl space-y-4 shadow-2xl">
+              <div className="flex items-center justify-between border-b border-[#282836] pb-3">
+                <div className="flex items-center gap-2">
+                  <Check className="w-5 h-5 text-emerald-400" />
+                  <div>
+                    <h3 className="font-extrabold text-base text-white">Konfirmasi Pengambilan Barang</h3>
+                    <p className="text-xs text-gray-400">{pickupOrderModal.invoiceNumber} ({pickupOrderModal.customerName})</p>
+                  </div>
+                </div>
+                <button onClick={() => setPickupOrderModal(null)} className="text-gray-400 hover:text-white">✕</button>
+              </div>
+
+              <form onSubmit={handleQuickPickupSubmit} className="space-y-3.5 text-xs">
+                <div className="space-y-1">
+                  <label className="font-bold text-gray-300">Nama Penerima / Kurir / PIC *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="mis: Pak Rudi (Customer), Driver GrabExpress..."
+                    value={pickupPerson}
+                    onChange={(e) => setPickupPerson(e.target.value)}
+                    className="input-field text-xs"
+                    autoFocus
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="font-bold text-gray-300">Catatan Penyerahan (opsional)</label>
+                  <input
+                    type="text"
+                    placeholder="mis: Surat jalan ditandatangani, barang dicek lengkap..."
+                    value={pickupNotes}
+                    onChange={(e) => setPickupNotes(e.target.value)}
+                    className="input-field text-xs"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-[#282836]">
+                  <button type="button" onClick={() => setPickupOrderModal(null)} className="btn-secondary text-xs">
+                    Batal
+                  </button>
+                  <button type="submit" className="btn-primary text-xs bg-emerald-600 hover:bg-emerald-700 font-bold">
+                    Konfirmasi Barang Diserahkan
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
       </div>
     </AppShell>
   );

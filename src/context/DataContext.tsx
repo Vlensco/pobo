@@ -12,6 +12,17 @@ import {
 } from '@/lib/poboData';
 import { playMessageChime, playSuccessChime } from '@/lib/soundEffects';
 
+export interface InAppToast {
+  id: string;
+  title: string;
+  senderName: string;
+  senderRole?: string;
+  invoiceNo?: string;
+  text: string;
+  roomId?: string;
+  timestamp: string;
+}
+
 interface DataContextType {
   products: Product[];
   customers: Customer[];
@@ -25,6 +36,9 @@ interface DataContextType {
   productionTypes: MasterProductionType[];
   projectRooms: ProjectRoom[];
   chatMessages: ChatMessage[];
+  inAppToast: InAppToast | null;
+  dismissInAppToast: () => void;
+  triggerInAppToast: (toast: Omit<InAppToast, 'id' | 'timestamp'>) => void;
   activeShift: Shift | null;
   openShift: (startingCash: number, cashierId: string, cashierName: string, notes?: string) => Shift;
   closeShift: (actualCash: number) => void;
@@ -45,6 +59,9 @@ interface DataContextType {
   addCustomer: (customer: Omit<Customer, 'id' | 'code' | 'totalSpent' | 'transactionCount' | 'loyaltyPoints' | 'loyaltyTier' | 'piutangBalance'>) => Customer;
   updateCustomerBehavior: (customerId: string, data: Partial<Customer>) => void;
   payPiutang: (customerId: string, amount: number) => void;
+  recordOrderPayment: (orderId: string, paymentData: { amount: number; paymentType: 'Cash' | 'Transfer'; isFullPayment?: boolean; transferProofUrl?: string; transferRefNo?: string; notes?: string }) => void;
+  markOrderPickedUp: (orderId: string, pickupPerson: string, notes?: string) => void;
+  closeShiftBlind: (actualCash: number, actualTransfer: number, notes?: string) => { cashDiff: number; transferDiff: number; isMatched: boolean };
   addFabric: (fabric: Omit<MasterFabric, 'id'>) => MasterFabric;
   addPackage: (pkg: Omit<MasterPackage, 'id'>) => MasterPackage;
   addProductionType: (type: Omit<MasterProductionType, 'id'>) => MasterProductionType;
@@ -72,6 +89,21 @@ export const DataProvider = ({ children }: { children: React.ReactNode }) => {
   const [productionTypes, setProductionTypes] = useState<MasterProductionType[]>(INITIAL_PRODUCTION_TYPES);
   const [projectRooms, setProjectRooms] = useState<ProjectRoom[]>(INITIAL_PROJECT_ROOMS);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>(INITIAL_CHAT_MESSAGES);
+  const [inAppToast, setInAppToast] = useState<InAppToast | null>(null);
+
+  const triggerInAppToast = (toastData: Omit<InAppToast, 'id' | 'timestamp'>) => {
+    const toast: InAppToast = {
+      ...toastData,
+      id: `toast-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+      timestamp: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+    };
+    setInAppToast(toast);
+    playMessageChime();
+  };
+
+  const dismissInAppToast = () => {
+    setInAppToast(null);
+  };
 
   const activeShift = shifts.find((s) => s.status === 'open') || null;
   // ── Database & LocalStorage Persistence & Realtime BroadcastChannel Sync ──
@@ -157,10 +189,17 @@ export const DataProvider = ({ children }: { children: React.ReactNode }) => {
               if (prev.some((m) => m.id === payload.id)) return prev;
               return [...prev, payload];
             });
-            playMessageChime();
+            triggerInAppToast({
+              title: `💬 Pesan Baru: ${payload.senderName}`,
+              senderName: payload.senderName,
+              senderRole: payload.senderRole,
+              text: payload.text,
+              roomId: payload.roomId,
+            });
             triggerDesktopNotification(
-              `💬 ${payload.senderName} (${payload.senderRole})`,
-              payload.text
+              `💬 ${payload.senderName} (${payload.senderRole || 'Staff'})`,
+              payload.text,
+              payload.roomId
             );
           } else if (type === 'UPDATE_ORDERS' && payload) {
             setOrders(payload);
@@ -743,7 +782,6 @@ export const DataProvider = ({ children }: { children: React.ReactNode }) => {
 
       // Play chime sound
       playMessageChime();
-
       // Instant BroadcastChannel dispatch to other tabs/windows
       try {
         if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
@@ -753,8 +791,17 @@ export const DataProvider = ({ children }: { children: React.ReactNode }) => {
         }
       } catch (e) {}
 
-      // Trigger desktop notification with direct click navigation
+      // Trigger in-app toast banner and desktop notification with direct click navigation
       const targetRoom = projectRooms.find((r) => r.id === roomId);
+      triggerInAppToast({
+        title: `Pesan Baru: ${targetRoom?.invoiceNumber || 'Project Room'}`,
+        senderName,
+        senderRole,
+        invoiceNo: targetRoom?.invoiceNumber,
+        text,
+        roomId,
+      });
+
       triggerDesktopNotification(
         `${senderName} (${targetRoom?.invoiceNumber || 'Group Chat'})`,
         text,
@@ -780,6 +827,29 @@ export const DataProvider = ({ children }: { children: React.ReactNode }) => {
       } catch (e) {}
     };
 
+    const getProjectRoomByOrderId = (orderId: string): ProjectRoom | undefined => {
+      const existing = projectRooms.find((r) => r.orderId === orderId);
+      if (existing) return existing;
+      const order = orders.find((o) => o.id === orderId);
+      if (order) {
+        const newRoom: ProjectRoom = {
+          id: `room-${order.id}`,
+          orderId: order.id,
+          invoiceNumber: order.invoiceNumber || order.posNumber,
+          customerName: order.customerName,
+          status: order.currentStage === 'Selesai' && order.isPickedUp ? 'archived' : 'active',
+          createdAt: order.date || new Date().toLocaleString('id-ID'),
+          lastMessageAt: 'Baru dibuat',
+          members: [
+            { name: order.cashierName || 'Siti Kasir', role: 'Sales', joinedAt: order.date || new Date().toLocaleString('id-ID') },
+          ],
+        };
+        setProjectRooms((prev) => [...prev, newRoom]);
+        return newRoom;
+      }
+      return undefined;
+    };
+
     const submitDesignDeliverables = (
       orderId: string,
       deliverables: DesignDeliverables,
@@ -798,72 +868,64 @@ export const DataProvider = ({ children }: { children: React.ReactNode }) => {
         const updated = prev.map((ord) => {
           if (ord.id !== orderId) return ord;
 
-          let updatedItems = [...ord.items];
-          salesTotalQty = ord.items.reduce((sum, it) => sum + it.qty, 0);
+          salesTotalQty = ord.items.reduce((sum, item) => sum + item.qty, 0);
+
+          let updatedItems = ord.items;
+          let newSubtotal = ord.subtotal;
 
           if (finalItemAdjustments && finalItemAdjustments.length > 0) {
             updatedItems = ord.items.map((it) => {
-              const match = finalItemAdjustments.find((adj) => adj.id === it.id);
-              if (match && match.qty !== it.qty) {
+              const adj = finalItemAdjustments.find((a) => a.id === it.id);
+              if (adj && adj.qty !== it.qty) {
                 hasQtyDifference = true;
-                return { ...it, qty: match.qty, subtotal: match.qty * it.unitPrice };
+                return {
+                  ...it,
+                  qty: adj.qty,
+                  subtotal: adj.qty * it.unitPrice,
+                };
               }
               return it;
             });
+
+            newSubtotal = updatedItems.reduce((sum, it) => sum + it.subtotal, 0);
           }
 
-          designerTotalQty = updatedItems.reduce((sum, it) => sum + it.qty, 0);
-          const newSubtotal = updatedItems.reduce((sum, it) => sum + (it.subtotal || it.qty * it.unitPrice), 0);
-          const newGrandTotal = Math.max(0, newSubtotal - ord.discount);
-          const diffAmount = ord.paidAmount - newGrandTotal;
-          const isOverpaid = diffAmount > 0;
-          const newRemaining = isOverpaid ? 0 : Math.max(0, newGrandTotal - ord.paidAmount);
-          const overpaidAmount = isOverpaid ? diffAmount : 0;
+          designerTotalQty = updatedItems.reduce((sum, item) => sum + item.qty, 0);
+          const newGrandTotal = newSubtotal - ord.discount;
+          const newRemaining = Math.max(0, newGrandTotal - ord.paidAmount);
 
-          // Update stage history: Desain -> Completed, Produksi -> In Progress
           const currentHistory = ord.stageHistory || [];
-          const updatedHistory = currentHistory.map((s) => {
-            if (s.stage === 'Desain') {
-              return {
-                ...s,
-                completedAt: timestamp,
-                status: 'completed' as const,
-                notes: `Desain tervalidasi oleh ${designerName}`,
-              };
-            }
-            if (s.stage === 'Produksi') {
-              return {
-                ...s,
-                assignedAt: s.assignedAt || timestamp,
-                status: 'in_progress' as const,
-              };
-            }
-            return s;
-          });
+          const updatedHistory = currentHistory.map((s) =>
+            s.stage === 'Desain'
+              ? {
+                  ...s,
+                  completedAt: timestamp,
+                  status: 'completed' as const,
+                  notes: `Desain diunggah & divalidasi oleh ${designerName} (Total: ${designerTotalQty} pcs).`,
+                }
+              : s
+          );
 
           if (!updatedHistory.some((s) => s.stage === 'Produksi')) {
             updatedHistory.push({
               stage: 'Produksi',
               assignedAt: timestamp,
-              status: 'in_progress',
-              notes: 'Memulai tahap Produksi',
+              status: 'pending',
+              notes: 'Menunggu proses workshop produksi.',
             });
           }
 
           return {
             ...ord,
-            currentStage: 'Produksi' as OrderWorkflowStage,
-            stageHistory: updatedHistory,
             items: updatedItems,
             subtotal: newSubtotal,
             grandTotal: newGrandTotal,
             remainingBalance: newRemaining,
-            overpaidAmount: overpaidAmount,
-            paymentStatus: (newRemaining === 0 ? 'Lunas' : ord.paidAmount > 0 ? 'DP (Partial)' : 'Unpaid') as 'Lunas' | 'DP (Partial)' | 'Unpaid',
+            currentStage: 'Produksi' as const,
+            stageHistory: updatedHistory,
             designDeliverables: {
               ...deliverables,
               uploadedAt: timestamp,
-              designerName,
               isValidated: true,
             },
           };
@@ -884,60 +946,34 @@ export const DataProvider = ({ children }: { children: React.ReactNode }) => {
         return updated;
       });
 
+      // Post Audit Log
       addAuditLog({
-        action: 'SUBMIT BERKAS DESAIN -> MASUK PRODUKSI',
+        action: 'SUBMIT BERKAS DESAIN SIAP CETAK',
         user: designerName,
         role: 'Designer',
-        invoiceNo: targetOrder?.invoiceNumber,
+        invoiceNo: targetOrder?.invoiceNumber || orderId,
         customerName: targetOrder?.customerName,
-        details: `Seluruh berkas desain tervalidasi oleh ${designerName}. Tahap pesanan ID ${orderId} otomatis dimajukan ke PRODUKSI.`,
+        details: `Desainer ${designerName} mengunggah berkas lengkap (Mockup, File Cetak ${deliverables.printFileDpi}DPI, Lembar Pola) untuk pesanan ${targetOrder?.invoiceNumber}. Total item: ${designerTotalQty} pcs.`,
       });
 
-      // Auto-post tagging message to Sales in Group Chat
+      // Post System Message in Project Room
       if (targetRoom && targetOrder) {
-        const salesPic = targetOrder.cashierName || 'Sales Inhouse';
-        const newTotalCalculated = targetOrder.items.reduce((s, it) => {
-          const match = finalItemAdjustments?.find((adj) => adj.id === it.id);
-          const q = match ? match.qty : it.qty;
-          return s + q * it.unitPrice;
-        }, 0);
-        const finalGrandTotal = Math.max(0, newTotalCalculated - targetOrder.discount);
+        const salesPic = targetOrder.cashierName || 'Sales Lead';
+        const finalGrandTotal = targetOrder.items.reduce((s, it) => s + (it.qty * it.unitPrice), 0);
 
         if (hasQtyDifference) {
-          const diff = designerTotalQty - salesTotalQty;
-          const diffSign = diff > 0 ? `+${diff}` : `${diff}`;
+          const diffQty = designerTotalQty - salesTotalQty;
+          const diffSign = diffQty > 0 ? `+${diffQty}` : `${diffQty}`;
+          const underpaidVal = Math.max(0, finalGrandTotal - targetOrder.paidAmount);
 
-          if (diff < 0 && targetOrder.paidAmount > finalGrandTotal) {
-            const overpaidVal = targetOrder.paidAmount - finalGrandTotal;
-            sendChatMessage(
-              targetRoom.id,
-              'System Bot',
-              'System',
-              `⚠️ @${salesPic} (Sales): Revisi kuantitas DESAIN TURUN (${salesTotalQty} pcs ➔ ${designerTotalQty} pcs, ${diffSign} pcs).\n\n• Grand Total Baru: Rp ${finalGrandTotal.toLocaleString('id-ID')}\n• Sudah Dibayar Customer: Rp ${targetOrder.paidAmount.toLocaleString('id-ID')}\n• KELEBIHAN BAYAR (OVERPAID / REFUND): Rp ${overpaidVal.toLocaleString('id-ID')}\n\nInvoice baru #${targetOrder.invoiceNumber} otomatis diterbitkan. Opsi Kasir/Sales: 1) Proses Refund pengembalian dana, atau 2) Simpan sebagai Saldo Deposit customer untuk order berikutnya.`
-            );
-          } else if (diff > 0 && finalGrandTotal > targetOrder.paidAmount) {
-            const underpaidVal = finalGrandTotal - targetOrder.paidAmount;
+          if (diffQty > 0) {
             sendChatMessage(
               targetRoom.id,
               'System Bot',
               'System',
               `⚠️ @${salesPic} (Sales): Revisi kuantitas DESAIN NAIK (${salesTotalQty} pcs ➔ ${designerTotalQty} pcs, ${diffSign} pcs).\n\n• Grand Total Baru: Rp ${finalGrandTotal.toLocaleString('id-ID')}\n• Sudah Dibayar: Rp ${targetOrder.paidAmount.toLocaleString('id-ID')}\n• SISA KURANG BAYAR: Rp ${underpaidVal.toLocaleString('id-ID')}\n\nInvoice baru #${targetOrder.invoiceNumber} otomatis diterbitkan. Harap tagihkan sisa pelunasan ke customer.`
             );
-          } else {
-            sendChatMessage(
-              targetRoom.id,
-              'System Bot',
-              'System',
-              `⚠️ @${salesPic} (Sales): Terdapat revisi kuantitas desain dari ${designerName}. Total Qty disesuaikan dari ${salesTotalQty} pcs ➔ ${designerTotalQty} pcs (${diffSign} pcs). Invoice baru #${targetOrder.invoiceNumber} otomatis diperbarui.`
-            );
           }
-        } else {
-          sendChatMessage(
-            targetRoom.id,
-            'System Bot',
-            'System',
-            `✅ @${salesPic} (Sales): Seluruh berkas desain & kuantitas final tervalidasi klop (${designerTotalQty} pcs). Pembayaran Lunas Rp ${finalGrandTotal.toLocaleString('id-ID')}. Berkas diteruskan ke tim PRODUKSI.`
-          );
         }
       }
     };
@@ -946,7 +982,20 @@ export const DataProvider = ({ children }: { children: React.ReactNode }) => {
       const order = orders.find((o) => o.id === orderId);
       if (!order) return { success: false, message: 'Pesanan tidak ditemukan' };
 
-      const targetRoom = projectRooms.find((r) => r.orderId === orderId);
+      let targetRoom = projectRooms.find((r) => r.orderId === orderId);
+      if (!targetRoom) {
+        targetRoom = {
+          id: `room-${order.id}`,
+          orderId: order.id,
+          invoiceNumber: order.invoiceNumber || order.posNumber,
+          customerName: order.customerName,
+          status: 'active',
+          createdAt: order.date || new Date().toLocaleString('id-ID'),
+          lastMessageAt: 'Baru dibuat',
+          members: [{ name: order.cashierName || 'Siti Kasir', role: 'Sales', joinedAt: order.date || new Date().toLocaleString('id-ID') }],
+        };
+      }
+
       const messages = chatMessages.filter(
         (m) => m.roomId === targetRoom?.id || m.roomId === `room-${orderId}`
       );
@@ -982,8 +1031,8 @@ export const DataProvider = ({ children }: { children: React.ReactNode }) => {
 
         return {
           success: true,
-          message: data.message || 'Transkrip berhasil dikirim ke Gmail',
-          transcriptUrl: data.transcriptUrl,
+          message: data.message || `Transkrip ${order.invoiceNumber} berhasil dikirim ke ${customEmail || 'cs@pobo.co.id'}!`,
+          transcriptUrl: data.transcriptUrl || `/api/chat/transcript?invoice=${encodeURIComponent(order.invoiceNumber || order.posNumber)}`,
         };
       } catch (err: any) {
         return {
@@ -1094,10 +1143,6 @@ export const DataProvider = ({ children }: { children: React.ReactNode }) => {
           );
         }
       }
-    };
-
-    const getProjectRoomByOrderId = (orderId: string) => {
-      return projectRooms.find((r) => r.orderId === orderId);
     };
 
     const isDesignerLocked = (designerName: string) => {
@@ -1419,6 +1464,218 @@ export const DataProvider = ({ children }: { children: React.ReactNode }) => {
         c.id === customerId ? { ...c, piutangBalance: Math.max(0, c.piutangBalance - amount) } : c
       )
     );
+
+    addAuditLog({
+      action: 'PELUNASAN PIUTANG CUSTOMER',
+      user: 'Kasir / Finance',
+      role: 'Accounting',
+      details: `Penerimaan pembayaran pelunasan piutang customer ID ${customerId} sebesar Rp ${amount.toLocaleString('id-ID')}.`,
+      amount,
+    });
+  };
+
+  // Record Payment on an existing Order (Unpaid -> DP -> Lunas)
+  const recordOrderPayment = (
+    orderId: string,
+    paymentData: {
+      amount: number;
+      paymentType: 'Cash' | 'Transfer';
+      isFullPayment?: boolean;
+      transferProofUrl?: string;
+      transferRefNo?: string;
+      notes?: string;
+    }
+  ) => {
+    const timestamp = new Date().toLocaleString('id-ID');
+
+    setOrders((prev) => {
+      const updated = prev.map((ord) => {
+        if (ord.id !== orderId) return ord;
+
+        const newPaidAmount = ord.paidAmount + paymentData.amount;
+        const newRemaining = Math.max(0, ord.grandTotal - newPaidAmount);
+        const newStatus: POSOrder['paymentStatus'] = newRemaining <= 0 ? 'Lunas' : 'DP (Partial)';
+
+        const newHistoryItem = {
+          date: timestamp,
+          amount: paymentData.amount,
+          type: paymentData.paymentType,
+          notes: paymentData.notes || (newStatus === 'Lunas' ? 'Pelunasan Penuh' : 'Pembayaran DP'),
+          transferRef: paymentData.transferRefNo,
+          proofUrl: paymentData.transferProofUrl,
+        };
+
+        const existingHist = ord.paymentHistory || [];
+
+        return {
+          ...ord,
+          paidAmount: newPaidAmount,
+          remainingBalance: newRemaining,
+          paymentStatus: newStatus,
+          paymentType: paymentData.paymentType,
+          transferProofUrl: paymentData.transferProofUrl || ord.transferProofUrl,
+          transferRefNo: paymentData.transferRefNo || ord.transferRefNo,
+          aiValidationStatus: paymentData.paymentType === 'Transfer' ? ('validated' as const) : ord.aiValidationStatus,
+          aiValidationNotes: paymentData.paymentType === 'Transfer' ? `AI Validated: Bukti transfer ${paymentData.transferRefNo || 'Bank'} tervalidasi.` : ord.aiValidationNotes,
+          paymentHistory: [...existingHist, newHistoryItem],
+        };
+      });
+
+      try {
+        localStorage.setItem('pobo_orders', JSON.stringify(updated));
+      } catch (e) {}
+
+      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+        try {
+          const ch = new BroadcastChannel('pobo_realtime_sync');
+          ch.postMessage({ type: 'UPDATE_ORDERS', payload: updated });
+          ch.close();
+        } catch (e) {}
+      }
+
+      if (typeof window !== 'undefined') {
+        fetch('/api/orders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ orders: updated }),
+        }).catch(() => {});
+      }
+
+      return updated;
+    });
+
+    // Update Customer Piutang & Spend
+    const targetOrder = orders.find((o) => o.id === orderId);
+    if (targetOrder && targetOrder.customerId) {
+      setCustomers((prev) =>
+        prev.map((c) => {
+          if (c.id === targetOrder.customerId) {
+            return {
+              ...c,
+              piutangBalance: Math.max(0, c.piutangBalance - paymentData.amount),
+            };
+          }
+          return c;
+        })
+      );
+    }
+
+    // Update Active Shift Cash / Transfer
+    if (activeShift) {
+      setShifts((prev) =>
+        prev.map((s) => {
+          if (s.id === activeShift.id) {
+            const addCash = paymentData.paymentType === 'Cash' ? paymentData.amount : 0;
+            const addTransfer = paymentData.paymentType === 'Transfer' ? paymentData.amount : 0;
+            return {
+              ...s,
+              cashSalesTotal: s.cashSalesTotal + addCash,
+              transferSalesTotal: s.transferSalesTotal + addTransfer,
+              expectedCash: s.expectedCash + addCash,
+            };
+          }
+          return s;
+        })
+      );
+    }
+
+    addAuditLog({
+      action: `PEMBAYARAN NOTA: ${paymentData.paymentType.toUpperCase()}`,
+      user: 'Kasir / Sales',
+      role: 'Sales & Kasir',
+      invoiceNo: targetOrder?.invoiceNumber || orderId,
+      customerName: targetOrder?.customerName,
+      amount: paymentData.amount,
+      details: `Mencatat pembayaran Rp ${paymentData.amount.toLocaleString('id-ID')} (${paymentData.paymentType}) untuk Nota ${targetOrder?.invoiceNumber || orderId}.`,
+    });
+  };
+
+  // Mark Order Picked Up
+  const markOrderPickedUp = (orderId: string, pickupPerson: string, notes?: string) => {
+    const timestamp = new Date().toLocaleString('id-ID');
+
+    setOrders((prev) => {
+      const updated = prev.map((ord) => {
+        if (ord.id !== orderId) return ord;
+        return {
+          ...ord,
+          isPickedUp: true,
+          pickedUpAt: timestamp,
+          pickedUpBy: pickupPerson,
+          currentStage: 'Selesai' as const,
+        };
+      });
+
+      try {
+        localStorage.setItem('pobo_orders', JSON.stringify(updated));
+      } catch (e) {}
+
+      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+        try {
+          const ch = new BroadcastChannel('pobo_realtime_sync');
+          ch.postMessage({ type: 'UPDATE_ORDERS', payload: updated });
+          ch.close();
+        } catch (e) {}
+      }
+
+      if (typeof window !== 'undefined') {
+        fetch('/api/orders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ orders: updated }),
+        }).catch(() => {});
+      }
+
+      return updated;
+    });
+
+    const target = orders.find((o) => o.id === orderId);
+    addAuditLog({
+      action: 'PENGAMBILAN BARANG SELESAI',
+      user: 'Kasir / Toko',
+      role: 'Kasir',
+      invoiceNo: target?.invoiceNumber || orderId,
+      customerName: target?.customerName,
+      details: `Pesanan ${target?.invoiceNumber || orderId} (${target?.customerName}) telah diserahkan / diambil oleh: ${pickupPerson}. ${notes ? `Catatan: ${notes}` : ''}`,
+    });
+  };
+
+  // Blind Close Shift Audit
+  const closeShiftBlind = (actualCash: number, actualTransfer: number, notes?: string) => {
+    if (!activeShift) return { cashDiff: 0, transferDiff: 0, isMatched: true };
+
+    const cashDiff = actualCash - activeShift.expectedCash;
+    const transferDiff = actualTransfer - activeShift.transferSalesTotal;
+    const isMatched = cashDiff === 0 && transferDiff === 0;
+    const timestamp = new Date().toLocaleString('id-ID');
+
+    setShifts((prev) =>
+      prev.map((s) =>
+        s.id === activeShift.id
+          ? {
+              ...s,
+              closedAt: timestamp,
+              actualCash,
+              difference: cashDiff,
+              actualTransfer,
+              transferDifference: transferDiff,
+              auditStatus: isMatched ? ('matched' as const) : ('discrepancy' as const),
+              blindAuditSubmittedAt: timestamp,
+              status: 'closed',
+              notes: notes || s.notes,
+            }
+          : s
+      )
+    );
+
+    addAuditLog({
+      action: 'BLIND AUDIT TUTUP SHIFT KASIR',
+      user: activeShift.cashierName,
+      role: 'Kasir',
+      details: `Blind Test Shift ${activeShift.shiftNumber}: Fisik Cash Rp ${actualCash.toLocaleString('id-ID')} (Selisih: Rp ${cashDiff.toLocaleString('id-ID')}), Rekap Transfer Rp ${actualTransfer.toLocaleString('id-ID')} (Selisih: Rp ${transferDiff.toLocaleString('id-ID')}). Status: ${isMatched ? 'MATCH (SESUAI)' : 'SELISIH / AUDIT FLAG'}.`,
+    });
+
+    return { cashDiff, transferDiff, isMatched };
   };
 
   return (
@@ -1436,9 +1693,15 @@ export const DataProvider = ({ children }: { children: React.ReactNode }) => {
         productionTypes,
         projectRooms,
         chatMessages,
+        inAppToast,
+        dismissInAppToast,
+        triggerInAppToast,
         activeShift,
         openShift,
         closeShift,
+        closeShiftBlind,
+        recordOrderPayment,
+        markOrderPickedUp,
         addPosOrder,
         takeOrderQuest,
         advanceOrderStage,

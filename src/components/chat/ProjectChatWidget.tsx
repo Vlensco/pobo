@@ -4,10 +4,11 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useData } from '@/context/DataContext';
 import { useAuth } from '@/context/AuthContext';
 import { ProjectRoom, ChatMessage } from '@/lib/poboData';
+import TranscriptModal from '@/components/chat/TranscriptModal';
 import {
   MessageSquare, Send, X, Users, Image as ImageIcon,
   Minimize2, Maximize2, Bell, BellRing, Check, ChevronRight,
-  Search, ShieldAlert, Paperclip, CheckCircle2, UserCheck, FileText
+  Search, ShieldAlert, Paperclip, CheckCircle2, UserCheck, FileText, Mail
 } from 'lucide-react';
 
 interface ProjectChatProps {
@@ -17,7 +18,7 @@ interface ProjectChatProps {
 }
 
 export default function ProjectChatWidget({ initialOrderId, isFloating = false, onClose }: ProjectChatProps) {
-  const { projectRooms, chatMessages, sendChatMessage, requestDesktopNotificationPermission, exportAndSendTranscript, orders } = useData();
+  const { projectRooms, chatMessages, sendChatMessage, requestDesktopNotificationPermission, orders } = useData();
   const { user } = useAuth();
 
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
@@ -26,6 +27,7 @@ export default function ProjectChatWidget({ initialOrderId, isFloating = false, 
   const [isMinimized, setIsMinimized] = useState(false);
   const [hasNotificationPermission, setHasNotificationPermission] = useState(false);
   const [filterMode, setFilterMode] = useState<'active' | 'archived'>('active');
+  const [showTranscriptModal, setShowTranscriptModal] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -134,23 +136,7 @@ export default function ProjectChatWidget({ initialOrderId, isFloating = false, 
             {activeRoom?.orderId && (
               <button
                 type="button"
-                onClick={async () => {
-                  const email = prompt(
-                    `Kirimkan transkrip lengkap percakapan ${activeRoom.invoiceNumber} ke alamat Gmail:`,
-                    'cs@pobo.co.id'
-                  );
-                  if (email) {
-                    const res = await exportAndSendTranscript(activeRoom.orderId, email);
-                    if (res.success) {
-                      alert(`Transkrip berhasil dikirim ke: ${email}`);
-                      if (res.transcriptUrl) {
-                        window.open(res.transcriptUrl, '_blank');
-                      }
-                    } else {
-                      alert(res.message);
-                    }
-                  }
-                }}
+                onClick={() => setShowTranscriptModal(true)}
                 className="px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-300 text-xs font-semibold flex items-center gap-1.5 transition-all"
                 title="Kompilasi & Kirim Transkrip Percakapan ke Gmail"
               >
@@ -404,8 +390,16 @@ export default function ProjectChatWidget({ initialOrderId, isFloating = false, 
         >
           <MessageSquare className="w-4 h-4 text-red-500" />
           <span>Project Messenger</span>
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
         </button>
+      )}
+
+      {/* Modal Kirim Transkrip ke Gmail */}
+      {activeRoom?.orderId && (
+        <TranscriptModal
+          orderId={activeRoom.orderId}
+          isOpen={showTranscriptModal}
+          onClose={() => setShowTranscriptModal(false)}
+        />
       )}
     </div>
   );

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
+import nodemailer from 'nodemailer';
 
 const TRANSCRIPT_DIR = path.join(process.cwd(), 'data', 'transcripts');
 
@@ -153,12 +154,60 @@ export async function POST(req: Request) {
       'utf-8'
     );
 
-    // 3. Simulated/Real SMTP Dispatcher Log for Gmail
-    console.log(`[GMAIL DISPATCHER] Transkrip pesanan ${invoiceNumber} berhasil dikirim ke: ${targetEmail}`);
+    // 3. Real SMTP / Gmail Dispatcher
+    let emailSentStatus: 'delivered' | 'simulated' | 'failed_smtp' = 'simulated';
+    let emailErrorMsg: string | null = null;
+
+    const smtpUser = process.env.SMTP_USER || process.env.GMAIL_USER;
+    const smtpPass = process.env.SMTP_PASS || process.env.GMAIL_APP_PASS || process.env.GMAIL_APP_PASSWORD;
+    const smtpHost = process.env.SMTP_HOST || 'smtp.gmail.com';
+    const smtpPort = Number(process.env.SMTP_PORT) || 465;
+
+    if (smtpUser && smtpPass) {
+      try {
+        const transporter = nodemailer.createTransport({
+          host: smtpHost,
+          port: smtpPort,
+          secure: smtpPort === 465,
+          auth: {
+            user: smtpUser,
+            pass: smtpPass,
+          },
+        });
+
+        await transporter.sendMail({
+          from: `"POBO ERP" <${smtpUser}>`,
+          to: targetEmail,
+          subject: `[POBO ERP] Transkrip Percakapan & Audit QC - ${invoiceNumber} (${customerName})`,
+          html: fullHtmlDocument,
+          attachments: [
+            {
+              filename: `${safeInvoice}_transcript.html`,
+              content: fullHtmlDocument,
+              contentType: 'text/html',
+            },
+          ],
+        });
+
+        emailSentStatus = 'delivered';
+      } catch (err: any) {
+        console.error('SMTP Dispatch Error:', err);
+        emailErrorMsg = err.message;
+        emailSentStatus = 'failed_smtp';
+      }
+    }
+
+    const messageText =
+      emailSentStatus === 'delivered'
+        ? `Transkrip ${invoiceNumber} berhasil dikirim langsung ke Inbox Gmail (${targetEmail}) melalui SMTP Google!`
+        : `Transkrip ${invoiceNumber} telah dikompilasi & disimpan di server. Anda dapat membuka langsung di Gmail Web atau mengunduh salinannya.`;
 
     return NextResponse.json({
       success: true,
-      message: `Transkrip percakapan & log mutu untuk ${invoiceNumber} berhasil dibuat dan otomatis dikirimkan ke Gmail (${targetEmail})!`,
+      emailSentStatus,
+      hasSmtpConfig: Boolean(smtpUser && smtpPass),
+      emailErrorMsg,
+      message: messageText,
       transcriptUrl: `/api/chat/transcript?invoice=${encodeURIComponent(invoiceNumber)}`,
       fileSaved: transcriptFilePath,
       targetEmail,

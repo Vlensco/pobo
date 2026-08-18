@@ -24,7 +24,7 @@ export default function DesainPage() {
   const locked = isDesignerLocked(activeDesignerName);
 
   const [searchTerm, setSearchTerm] = useState('');
-  const [queueFilter, setQueueFilter] = useState<'open' | 'my'>('open');
+  const [queueFilter, setQueueFilter] = useState<'all' | 'open' | 'my'>('all');
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
 
   // Deliverable Upload Form State
@@ -57,62 +57,51 @@ export default function DesainPage() {
     'Andi (Vector & DTF)',
   ];
 
-  // 1. POOL TUGAS BELUM DIAMBIL (UNCLAIMED POOL)
-  // STRICT RULE: Hanya menampilkan pesanan tahap Desain yang BELUM diambil siapapun.
-  // Begitu diambil oleh seorang desainer, pesanan OTOMATIS HILANG dari pool publik!
-  const openPoolOrders = orders.filter((o) => {
+  // 1. ALL DESIGN STAGE ORDERS
+  const allDesignOrders = orders.filter((o) => {
     const isDesainStage = o.currentStage === 'Desain';
     const matchesSearch =
       o.customerName.toLowerCase().includes(searchTerm.toLowerCase()) ||
       (o.invoiceNumber && o.invoiceNumber.toLowerCase().includes(searchTerm.toLowerCase())) ||
       (o.teamName && o.teamName.toLowerCase().includes(searchTerm.toLowerCase()));
 
-    if (!isDesainStage || !matchesSearch) return false;
-    const stageDesain = o.stageHistory?.find((s) => s.stage === 'Desain');
-    const assignedDesigner = stageDesain?.assignedTo;
-
-    // Must be unassigned (belum diambil siapa pun)
-    return !assignedDesigner;
+    return isDesainStage && matchesSearch;
   });
 
-  // 2. MEJA KERJA AKTIF SAYA (Hanya pesanan yang sedang diambil oleh desainer yang sedang login)
-  const myActiveOrder = orders.find(
-    (o) =>
-      o.currentStage === 'Desain' &&
-      o.stageHistory?.some(
-        (s) =>
-          s.stage === 'Desain' &&
-          s.assignedTo?.toLowerCase().includes(activeDesignerName.toLowerCase()) &&
-          s.status === 'in_progress'
-      ) &&
-      !o.designDeliverables?.isValidated
-  );
+  // 2. POOL TUGAS BELUM DIAMBIL (UNCLAIMED POOL)
+  const openPoolOrders = allDesignOrders.filter((o) => {
+    const stageDesain = o.stageHistory?.find((s) => s.stage === 'Desain');
+    const assignedDesigner = stageDesain?.assignedTo;
+    return !assignedDesigner || stageDesain?.status === 'pending';
+  });
 
-  // Daftar yang ditampilkan di sidebar (Strict Isolation)
-  const displayedQueueOrders = queueFilter === 'my'
-    ? (myActiveOrder ? [myActiveOrder] : [])
-    : openPoolOrders;
+  // 3. MEJA KERJA SAYA (TUGAS YANG SUDAH DIAMBIL)
+  const myActiveOrders = allDesignOrders.filter((o) => {
+    const stageDesain = o.stageHistory?.find((s) => s.stage === 'Desain');
+    return (
+      stageDesain?.assignedTo?.toLowerCase().includes(activeDesignerName.toLowerCase()) &&
+      stageDesain?.status === 'in_progress'
+    );
+  });
 
-  // Selected Order for viewing or submitting (Strict Confidentiality: Cannot view tasks taken by other designers!)
+  const myActiveOrder = myActiveOrders[0] || null;
+
+  // Daftar yang ditampilkan di sidebar
+  const displayedQueueOrders =
+    queueFilter === 'all'
+      ? allDesignOrders
+      : queueFilter === 'my'
+      ? myActiveOrders
+      : openPoolOrders;
+
+  // Selected Order for viewing or submitting
   const currentViewOrder = (() => {
     if (selectedOrderId) {
-      const found = orders.find((o) => o.id === selectedOrderId);
-      if (found) {
-        const assignedTo = found.stageHistory?.find((s) => s.stage === 'Desain')?.assignedTo;
-        if (!assignedTo || assignedTo.toLowerCase().includes(activeDesignerName.toLowerCase())) {
-          return found;
-        }
-      }
+      const found = allDesignOrders.find((o) => o.id === selectedOrderId);
+      if (found) return found;
     }
-    return myActiveOrder || openPoolOrders[0] || null;
+    return displayedQueueOrders[0] || allDesignOrders[0] || null;
   })();
-
-  // Auto-switch tab to 'my' if designer has an active task
-  useEffect(() => {
-    if (myActiveOrder && queueFilter === 'open' && openPoolOrders.length === 0) {
-      setQueueFilter('my');
-    }
-  }, [myActiveOrder?.id, openPoolOrders.length]);
 
   // Initialize finalItemQtys as empty/0 for Blind Validation
   useEffect(() => {
@@ -358,31 +347,43 @@ export default function DesainPage() {
                 </span>
               </div>
 
-              {/* 2 Strict Isolation Filter Tabs */}
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#101014] border border-[#24242e] text-[10px] font-semibold text-center">
+              {/* 3 Flexible Queue Filter Tabs */}
+              <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#101014] border border-[#24242e] text-[10px] font-semibold text-center">
+                <button
+                  type="button"
+                  onClick={() => setQueueFilter('all')}
+                  className={`py-2 rounded-lg transition-all flex items-center justify-center gap-1 ${
+                    queueFilter === 'all'
+                      ? 'bg-red-600 text-white font-bold shadow-md'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <Layers className="w-3 h-3" />
+                  <span>Semua ({allDesignOrders.length})</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setQueueFilter('open')}
-                  className={`py-2 rounded-lg transition-all flex items-center justify-center gap-1.5 ${
+                  className={`py-2 rounded-lg transition-all flex items-center justify-center gap-1 ${
                     queueFilter === 'open'
                       ? 'bg-red-600 text-white font-bold shadow-md'
                       : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Pool Belum Diambil ({openPoolOrders.length})</span>
+                  <Sparkles className="w-3 h-3" />
+                  <span>Pool ({openPoolOrders.length})</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setQueueFilter('my')}
-                  className={`py-2 rounded-lg transition-all flex items-center justify-center gap-1.5 ${
+                  className={`py-2 rounded-lg transition-all flex items-center justify-center gap-1 ${
                     queueFilter === 'my'
                       ? 'bg-red-600 text-white font-bold shadow-md'
                       : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
-                  <UserCheck className="w-3.5 h-3.5" />
-                  <span>Tugas Saya ({myActiveOrder ? 1 : 0})</span>
+                  <UserCheck className="w-3 h-3" />
+                  <span>Saya ({myActiveOrders.length})</span>
                 </button>
               </div>
 
